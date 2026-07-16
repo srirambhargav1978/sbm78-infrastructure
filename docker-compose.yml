@@ -1,0 +1,124 @@
+version: "3.9"
+
+# ---------------------------------------------------------------------------
+# Deployment layout for a single ~4GB VPS (e.g. Hetzner CX22, ~$5-8/mo):
+#   Caddy      -> reverse proxy + automatic free HTTPS (Let's Encrypt)
+#   LiteLLM    -> single OpenAI-compatible gateway in front of your model
+#                 provider(s); both backends call this instead of the
+#                 provider directly, so you get one place for keys,
+#                 rate limits, fallback models, and cost logging.
+#   pizza-backend    -> your existing FastAPI + LangGraph app
+#   buybuddy-backend -> BuyBuddy: FastAPI + LangGraph shopping assistant
+#   observability-console -> dashboard querying Langfuse's API for traces
+#                 across every app, plus a live guardrail test page
+#
+# Langfuse is intentionally NOT self-hosted here — use the Langfuse Cloud
+# free tier (cloud.langfuse.com) instead. Self-hosting v3 needs Postgres +
+# ClickHouse + Redis + MinIO, which alone eats the RAM budget of this box.
+# LiteLLM and LangGraph both support sending traces straight to Langfuse
+# Cloud via API keys (see .env.example) — no extra container needed.
+# The observability-console reads that same Langfuse project back out via
+# its public API, so every app's traces show up there automatically the
+# moment Langfuse keys are set — no per-app wiring needed for that part.
+# ---------------------------------------------------------------------------
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - litellm
+      - pizza-backend
+      - buybuddy-backend
+      - observability-console
+    networks:
+      - webnet
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    restart: unless-stopped
+    command: ["--config", "/app/litellm-config.yaml", "--port", "4000"]
+    volumes:
+      - ./litellm-config.yaml:/app/litellm-config.yaml
+    env_file:
+      - .env
+    expose:
+      - "4000"
+    networks:
+      - webnet
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  pizza-backend:
+    build:
+      context: ./backends/pizza-chatbot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - LITELLM_BASE_URL=http://litellm:4000
+    expose:
+      - "8000"
+    depends_on:
+      - litellm
+    networks:
+      - webnet
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  buybuddy-backend:
+    build:
+      context: ./backends/buybuddy
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - LITELLM_BASE_URL=http://litellm:4000
+    expose:
+      - "8000"
+    depends_on:
+      - litellm
+    networks:
+      - webnet
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+  observability-console:
+    build:
+      context: ./backends/observability-console
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - LITELLM_BASE_URL=http://litellm:4000
+    expose:
+      - "8000"
+    depends_on:
+      - litellm
+    networks:
+      - webnet
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+networks:
+  webnet:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:

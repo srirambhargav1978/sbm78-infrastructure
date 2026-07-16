@@ -1,0 +1,47 @@
+# LiteLLM proxy config
+# Docs: https://docs.litellm.ai/docs/proxy/configs
+#
+# Both backends point at this proxy (http://litellm:4000) instead of
+# calling OpenAI/Anthropic/etc directly. Benefits:
+#   - one place to swap/add models without touching backend code
+#   - built-in cost tracking and per-key rate limits
+#   - one Langfuse integration point instead of wiring it into every app
+
+model_list:
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+
+  - model_name: claude-sonnet
+    litellm_params:
+      model: anthropic/claude-sonnet-4-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+litellm_settings:
+  drop_params: true
+  # Send every request/response trace to Langfuse Cloud automatically.
+  # Requires LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY / LANGFUSE_HOST
+  # in .env — no self-hosted Langfuse container required.
+  success_callback: ["langfuse"]
+  failure_callback: ["langfuse"]
+
+# Shared guardrail — applies to every request through this proxy, from every
+# app (BuyBuddy and anything added later), not just a demo widget. Uses
+# OpenAI's Moderation API (free, no extra API key needed beyond the OpenAI
+# key already configured above) to check input before it reaches the model.
+# mode: pre_call = runs on the user's input before the LLM ever sees it.
+# default_on: true = applied automatically, no per-request opt-in needed.
+guardrails:
+  - guardrail_name: "openai-moderation-precall"
+    litellm_params:
+      guardrail: openai_moderation
+      mode: "pre_call"
+      api_key: os.environ/OPENAI_API_KEY
+      model: "omni-moderation-latest"
+      default_on: true
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # Backends must send this key as a normal OpenAI-style bearer token:
+  #   Authorization: Bearer <LITELLM_MASTER_KEY>

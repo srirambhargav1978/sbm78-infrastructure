@@ -1,0 +1,29 @@
+# Caddy reverse proxy — replace sbm78.au with your actual domain.
+# Caddy gets free HTTPS certs from Let's Encrypt automatically the first
+# time it starts, as long as ports 80/443 are open and each hostname's
+# DNS A record points at this VPS's public IP.
+#
+# NOTE: if you put these subdomains behind Cloudflare's orange-cloud proxy,
+# either switch that record to "DNS only" (grey cloud) so Caddy can complete
+# the HTTP-01 challenge, or use Caddy's DNS-01 plugin with a Cloudflare API
+# token instead. Grey-cloud is the simpler option to start with.
+
+api-pizza.sbm78.au {
+    reverse_proxy pizza-backend:8000
+}
+
+api-buybuddy.sbm78.au {
+    reverse_proxy buybuddy-backend:8000
+}
+
+api-console.sbm78.au {
+    reverse_proxy observability-console:8000
+}
+
+# Optional: only expose this if you want to hit the LiteLLM proxy directly
+# (e.g. for testing from your laptop). Otherwise leave it out — backends
+# reach litellm over the internal Docker network and never need this
+# public route at all.
+llm.sbm78.au {
+    reverse_proxy litellm:4000
+}
